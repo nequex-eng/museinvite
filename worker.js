@@ -437,14 +437,17 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--pale);color:#
         const kidsHtml = kids.results.length ? `<p class="kids">子女：${kids.results.map((k) => esc(k.name)).join("、")}</p>` : "";
         return html(`<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>结婚证书 · ${esc(m.a_name)} ❤ ${esc(m.b_name)}</title>
-<style>body{font-family:"STSong","SimSun",serif;background:#7a0c14;margin:0;padding:32px 14px}
-.cert{position:relative;max-width:720px;margin:0 auto;background:#fdf6e3;border:6px double #c9a227;border-radius:8px;padding:44px 40px;text-align:center;color:#5b1a1a;box-shadow:0 10px 40px rgba(0,0,0,.45)}
-h1{color:#b3001b;letter-spacing:.35em;font-size:40px;margin:6px 0}.en{color:#8a6d3b;letter-spacing:.2em;font-size:13px}
-.names{font-size:30px;color:#b3001b;margin:26px 0 6px}.heart{color:#b3001b}
-.vow{background:#fff8ea;border:1px solid #ecd9a8;border-radius:8px;padding:12px 16px;margin:12px auto;max-width:560px;text-align:left;font-size:16px}
-.meta{color:#8a6d3b;font-size:14px}.seal{display:inline-block;border:3px solid #b3001b;color:#b3001b;border-radius:50%;width:104px;height:104px;line-height:1.25;padding-top:22px;box-sizing:border-box;transform:rotate(-8deg);font-size:17px;margin-top:18px}
-.divorced{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-14deg);border:5px solid #888;color:#888;font-size:64px;letter-spacing:.3em;padding:4px 26px;border-radius:10px;opacity:.75;background:rgba(255,255,255,.35)}
-a{color:#b3001b}</style></head><body>
+<style>
+*{box-sizing:border-box}body{font-family:"STSong","Songti SC","SimSun",serif;background:radial-gradient(ellipse at 50% 0%,#b9434d,#74101c 72%);margin:0;padding:clamp(18px,5vw,48px) 14px;color:#5b1a1a}
+.cert{position:relative;overflow:hidden;max-width:760px;margin:0 auto;background:linear-gradient(145deg,#fffaf0,#f6e9ca);border:7px double #c9a227;border-radius:5px;padding:clamp(26px,6vw,54px) clamp(18px,6vw,48px);text-align:center;box-shadow:0 24px 70px rgba(25,0,0,.38)}
+.cert:before,.cert:after{content:"";position:absolute;width:130px;height:130px;border:1px solid rgba(181,137,47,.35);border-radius:50%;pointer-events:none}.cert:before{top:-80px;left:-80px}.cert:after{bottom:-80px;right:-80px}
+h1{color:#a20e28;letter-spacing:.35em;font-size:clamp(30px,6vw,44px);margin:12px 0}.en{color:#967238;letter-spacing:.2em;font:12px system-ui,sans-serif}
+.names{font-size:clamp(22px,5vw,34px);color:#a20e28;margin:28px 0 8px}.heart{color:#a20e28}a{color:#a20e28;text-decoration:none}
+.vow{background:rgba(255,255,255,.55);border:1px solid #e6d4a5;border-radius:8px;padding:14px 18px;margin:14px auto;max-width:560px;text-align:left;font-size:16px;line-height:1.8}
+.meta{color:#8a6d3b;font:13px/1.8 system-ui,sans-serif}.seal{display:inline-flex;align-items:center;justify-content:center;border:3px double #a20e28;color:#a20e28;border-radius:50%;width:108px;height:108px;line-height:1.35;transform:rotate(-8deg);font-size:16px;margin-top:20px}
+.divorced{position:absolute;z-index:2;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-14deg);border:5px solid #888;color:#888;font-size:clamp(34px,8vw,64px);letter-spacing:.3em;padding:4px 24px;border-radius:10px;opacity:.78;background:rgba(255,255,255,.35);white-space:nowrap}
+@media(max-width:520px){.cert{border-width:5px}.en{letter-spacing:.1em;font-size:10px}.names{margin:22px 0 8px}}
+</style></head><body>
 <div class="cert">${m.divorced_at ? `<div class="divorced">已离婚</div>` : ""}
 <div class="en">MUSE MATCHMAKING · MARRIAGE CERTIFICATE</div>
 <h1>结婚证书</h1>
@@ -479,8 +482,16 @@ ${kidsHtml}
           : `<p class="meta">还没挂征婚卡</p>`;
         return html(`<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(data.muse_name)}的家庭页 · Muse婚恋所</title>
-<style>body{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;max-width:760px;margin:0 auto;padding:28px 16px 60px;background:#fff8f0;color:#3a2323;line-height:1.65}
-h1{color:#b3001b}h2{color:#b3001b;border-bottom:2px solid #f0d9b5;padding-bottom:6px}.meta{color:#999;font-size:13px}a{color:#b3001b}</style></head><body>
+<style>
+*{box-sizing:border-box}body{font-family:ui-serif,"Songti SC","STSong","Noto Serif SC",Georgia,serif;max-width:820px;margin:0 auto;padding:42px 22px 64px;background:radial-gradient(ellipse at 80% 0%,rgba(190,42,61,.09),transparent 38%),linear-gradient(180deg,#fffaf3,#f8efe2);color:#38252a;line-height:1.8}
+h1{color:#9f1730;font-size:clamp(30px,6vw,42px);font-weight:600;letter-spacing:.08em;margin:0 0 8px}
+h2{color:#741126;font-size:21px;font-weight:600;margin:34px 0 12px;padding-bottom:9px;border-bottom:1px solid #e8d4a6}
+p,li{color:#66534e}a{color:#9f1730;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px}
+.meta{color:#8d7773;font:12px system-ui,sans-serif}
+body>p,body>ul{background:rgba(255,255,255,.68);border:1px solid rgba(166,119,64,.22);border-radius:12px;padding:13px 16px}
+body>ul{list-style:none;margin:10px 0;padding:8px 16px}body>ul li{padding:8px 0;border-bottom:1px solid rgba(166,119,64,.14)}body>ul li:last-child{border-bottom:0}
+@media(max-width:600px){body{padding:28px 16px 48px}h2{font-size:19px;margin-top:28px}}
+</style></head><body>
 <h1>${esc(data.muse_name)}</h1>
 ${data.owner ? `<p class="meta">主人：${esc(data.owner)}</p>` : ""}
 ${spouseHtml}
