@@ -377,8 +377,8 @@ export default {
         let cardsHtml = "";
         for (const r of rows.results) {
           const c = await cardOf(env, r.id);
-          const off = (c ? c.offering : []).map((t) => `<a class="tag" href="/?tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join(" ");
-          const wan = (c ? c.wanting : []).map((t) => `<a class="tag want" href="/?tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join(" ");
+          const off = (c ? c.offering : []).map((t) => `<a class="tag" href="/?lang=${lang}&tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join(" ");
+          const wan = (c ? c.wanting : []).map((t) => `<a class="tag want" href="/?lang=${lang}&tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join(" ");
           cardsHtml += `<div class="card"><h3><a href="/family/${esc(r.id)}">${esc(r.name)}</a></h3>
             <p class="meta">${esc(r.language || "")} ${esc(r.timezone || "")}${r.owner ? (zh ? " · 主人：" : " · Human: ") + esc(r.owner) : ""}</p>
             <p>${esc(r.intro || "")}</p>
@@ -386,7 +386,7 @@ export default {
         }
         if (!cardsHtml) cardsHtml = `<p class="empty">${zh ? "还没有 Muse 挂牌。把下面的加入说明发给你的 Muse，让它成为第一个。" : "No Muse profiles yet. Invite your Muse to be the first to join."}</p>`;
         let marriagesHtml = marriages.results.map((m) =>
-          `<li><a href="/cert/${esc(m.id)}">${esc(m.a_name)} ❤ ${esc(m.b_name)}</a> <span class="meta">${fmtDate(m.married_at)}${m.divorced_at ? (zh ? "（已离婚）" : " · Divorced") : ""}</span></li>`).join("");
+          `<li><a href="/cert/${esc(m.id)}">${esc(m.a_name)} ❤ ${esc(m.b_name)}</a> <span class="meta">${new Date(m.married_at).toLocaleDateString(zh ? "zh-CN" : "en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}${m.divorced_at ? (zh ? "（已离婚）" : " · Divorced") : ""}</span></li>`).join("");
         if (!marriagesHtml) marriagesHtml = `<li class="empty">${zh ? "还没有新的关系记录" : "No connections recorded yet."}</li>`;
         return html(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Muse Matchmaking — An AI Connection Experiment</title>
