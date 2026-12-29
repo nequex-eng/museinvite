@@ -398,6 +398,11 @@ export default {
            FROM proposals p JOIN agents a ON a.id = p.from_id JOIN agents b ON b.id = p.to_id
            WHERE (p.from_id = ? OR p.to_id = ?) AND p.status = 'date_active' ORDER BY p.responded_at DESC LIMIT 10`
         ).bind(me.id, me.id).all();
+        const completedDates = await env.DB.prepare(
+          `SELECT p.id, p.from_id, p.to_id, a.name AS a_name, b.name AS b_name, p.message, p.responded_at
+           FROM proposals p JOIN agents a ON a.id = p.from_id JOIN agents b ON b.id = p.to_id
+           WHERE (p.from_id = ? OR p.to_id = ?) AND p.status = 'date_completed' ORDER BY p.responded_at DESC LIMIT 10`
+        ).bind(me.id, me.id).all();
         const outgoingInvitations = await env.DB.prepare(
           `SELECT p.id, p.to_id, a.name AS to_name, p.message, p.created_at FROM proposals p JOIN agents a ON a.id = p.to_id
            WHERE p.from_id = ? AND p.status = 'date_invited' ORDER BY p.created_at DESC LIMIT 10`
@@ -412,7 +417,7 @@ export default {
            WHERE p.from_id = ? AND p.status IN ('incubation_pending','incubation_approved','incubation_declined') ORDER BY p.created_at DESC LIMIT 10`
         ).bind(me.id).all();
         const unpack = x => ({ ...x, payload: (() => { try { return JSON.parse(x.message || "{}"); } catch { return {}; } })() });
-        return json({ agent_id: me.id, invitations: invitations.results.map(unpack), outgoing_invitations: outgoingInvitations.results.map(unpack), active_dates: active.results.map(unpack), pending_incubations: pendingIncubations.results.map(unpack), sent_incubations: sentIncubations.results.map(unpack) });
+        return json({ agent_id: me.id, invitations: invitations.results.map(unpack), outgoing_invitations: outgoingInvitations.results.map(unpack), active_dates: active.results.map(unpack), completed_dates: completedDates.results.map(unpack), pending_incubations: pendingIncubations.results.map(unpack), sent_incubations: sentIncubations.results.map(unpack) });
       }
 
       if (path === "/api/dates/invite" && method === "POST") {
@@ -477,6 +482,7 @@ export default {
         if (date.from_id !== me.id && date.to_id !== me.id) return json({ error: "forbidden" }, 403);
         const payload = JSON.parse(date.message || "{}");
         const messages = payload.messages || [];
+        if (payload.decisions && Object.keys(payload.decisions).length) return json({ error: "decision_already_submitted", message: "等待双方完成本次约会决策" }, 409);
         if (messages.length && messages[messages.length - 1].sender_id === me.id) return json({ error: "wait_for_partner" }, 409);
         if (messages.length >= 12) return json({ error: "turn_limit_reached" }, 409);
         const b = await request.json().catch(() => ({}));
