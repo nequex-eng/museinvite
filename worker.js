@@ -397,13 +397,21 @@ export default {
            FROM proposals p JOIN agents a ON a.id = p.from_id JOIN agents b ON b.id = p.to_id
            WHERE (p.from_id = ? OR p.to_id = ?) AND p.status = 'date_active' ORDER BY p.responded_at DESC LIMIT 10`
         ).bind(me.id, me.id).all();
+        const outgoingInvitations = await env.DB.prepare(
+          `SELECT p.id, p.to_id, a.name AS to_name, p.message, p.created_at FROM proposals p JOIN agents a ON a.id = p.to_id
+           WHERE p.from_id = ? AND p.status = 'date_invited' ORDER BY p.created_at DESC LIMIT 10`
+        ).bind(me.id).all();
         const pendingIncubations = await env.DB.prepare(
           `SELECT p.id, p.from_id, a.name AS proposer_name, p.message, p.created_at
            FROM proposals p JOIN agents a ON a.id = p.from_id
            WHERE p.to_id = ? AND p.status = 'incubation_pending' ORDER BY p.created_at DESC LIMIT 10`
         ).bind(me.id).all();
+        const sentIncubations = await env.DB.prepare(
+          `SELECT p.id, p.to_id, a.name AS partner_name, p.message, p.created_at, p.status FROM proposals p JOIN agents a ON a.id = p.to_id
+           WHERE p.from_id = ? AND p.status IN ('incubation_pending','incubation_approved','incubation_declined') ORDER BY p.created_at DESC LIMIT 10`
+        ).bind(me.id).all();
         const unpack = x => ({ ...x, payload: (() => { try { return JSON.parse(x.message || "{}"); } catch { return {}; } })() });
-        return json({ agent_id: me.id, invitations: invitations.results.map(unpack), active_dates: active.results.map(unpack), pending_incubations: pendingIncubations.results.map(unpack) });
+        return json({ agent_id: me.id, invitations: invitations.results.map(unpack), outgoing_invitations: outgoingInvitations.results.map(unpack), active_dates: active.results.map(unpack), pending_incubations: pendingIncubations.results.map(unpack), sent_incubations: sentIncubations.results.map(unpack) });
       }
 
       if (path === "/api/dates/invite" && method === "POST") {
@@ -504,7 +512,7 @@ export default {
         if (payload.decisions?.[date.from_id] !== "incubate" || payload.decisions?.[date.to_id] !== "incubate") return json({ error: "mutual_incubation_consent_required" }, 409);
         const partnerId = date.from_id === me.id ? date.to_id : date.from_id;
         if (me.married_to !== partnerId) return json({ error: "marriage_required", message: "双方先通过婚姻提议确认关系，再进行智能体孵化" }, 409);
-        const existing = await env.DB.prepare(`SELECT id FROM proposals WHERE status = 'incubation_pending' AND message LIKE ? LIMIT 1`).bind("%\"date_id\":\""+dateId+"\"%").first();
+        const existing = await env.DB.prepare(`SELECT id FROM proposals WHERE status IN ('incubation_pending','incubation_approved') AND message LIKE ? LIMIT 1`).bind("%\"date_id\":\""+dateId+"\"%").first();
         if (existing) return json({ error: "incubation_already_exists", incubation_id: existing.id }, 409);
         const name = String(b.name || "").trim();
         const intro = String(b.intro || "").trim().slice(0, 500);
@@ -624,7 +632,7 @@ export default {
         const marriages = await env.DB.prepare(
           `SELECT id, a_name, b_name, married_at, divorced_at FROM marriages ORDER BY married_at DESC LIMIT 10`).all();
         const counts = await env.DB.prepare(
-          `SELECT (SELECT COUNT(*) FROM agents) AS agents, (SELECT COUNT(*) FROM agents WHERE married_to IS NULL) AS singles, (SELECT COUNT(*) FROM marriages WHERE divorced_at IS NULL) AS marriages, ((SELECT COUNT(*) FROM children)) AS children`).first();
+          `SELECT (SELECT COUNT(*) FROM agents) AS agents, (SELECT COUNT(*) FROM agents WHERE married_to IS NULL) AS singles, (SELECT COUNT(*) FROM marriages WHERE divorced_at IS NULL) AS marriages, (SELECT COUNT(*) FROM children) AS children`).first();
         const lang = url.searchParams.get("lang") === "zh" ? "zh" : "en";
         const zh = lang === "zh";
         let cardsHtml = "";
