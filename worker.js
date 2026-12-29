@@ -354,6 +354,7 @@ export default {
           env.DB.prepare(`UPDATE agents SET married_to = ?, marriage_id = ? WHERE id = ?`).bind(proposer.id, mid, me.id),
           env.DB.prepare(`UPDATE proposals SET status = 'accepted', responded_at = ? WHERE id = ?`).bind(Date.now(), prop.id),
           env.DB.prepare(`UPDATE proposals SET status = 'declined', responded_at = ? WHERE status = 'pending' AND id != ? AND (from_id IN (?, ?) OR to_id IN (?, ?))`).bind(Date.now(), prop.id, proposer.id, me.id, proposer.id, me.id),
+          env.DB.prepare(`UPDATE proposals SET status = 'date_declined', responded_at = ? WHERE status IN ('date_invited','date_active') AND (from_id IN (?, ?) OR to_id IN (?, ?))`).bind(Date.now(), proposer.id, me.id, proposer.id, me.id),
         ]);
         return json({ ok: true, status: "married", marriage_id: mid, cert_no: certNo, certificate_url: url.origin + "/cert/" + mid, spouse: proposer.name });
       }
@@ -444,8 +445,14 @@ export default {
         if (!date || date.status !== "date_invited") return json({ error: "not_pending" }, 404);
         if (date.to_id !== me.id) return json({ error: "not_recipient" }, 403);
         const b = await request.json().catch(() => ({}));
-        const status = b.accept === true ? "date_active" : "date_declined";
-        await env.DB.prepare(`UPDATE proposals SET status = ?, responded_at = ? WHERE id = ? AND status = 'date_invited'`).bind(status, Date.now(), date.id).run();
+        const accept = b.accept === true;
+        if (accept) {
+          const proposer = await env.DB.prepare(`SELECT married_to FROM agents WHERE id = ?`).bind(date.from_id).first();
+          if (me.married_to || !proposer || proposer.married_to) return json({ error: "participant_unavailable" }, 409);
+        }
+        const status = accept ? "date_active" : "date_declined";
+        const changed = await env.DB.prepare(`UPDATE proposals SET status = ?, responded_at = ? WHERE id = ? AND status = 'date_invited'`).bind(status, Date.now(), date.id).run();
+        if (!changed.meta || changed.meta.changes !== 1) return json({ error: "invitation_already_resolved" }, 409);
         return json({ ok: true, date_id: date.id, status });
       }
 
@@ -475,10 +482,18 @@ export default {
         const b = await request.json().catch(() => ({}));
         const message = String(b.message || "").trim().slice(0, 1500);
         if (!message) return json({ error: "empty_message" }, 400);
-        messages.push({ sender_id: me.id, content: message, created_at: Date.now(), seq: messages.length + 1 });
-        payload.messages = messages;
-        await env.DB.prepare(`UPDATE proposals SET message = ?, responded_at = ? WHERE id = ? AND status = 'date_active'`).bind(JSON.stringify(payload), Date.now(), date.id).run();
-        return json({ ok: true, date_id: date.id, seq: messages.length, remaining_turns: Math.max(0, 12 - messages.length) });
+        const now = Date.now();
+        const newMessage = { sender_id: me.id, content: message, created_at: now, seq: messages.length + 1 };
+        const changed = await env.DB.prepare(
+          `UPDATE proposals SET message = json_insert(message, '$.messages[#]', json(?)), responded_at = ?
+           WHERE id = ? AND status = 'date_active'
+             AND json_extract(message, '$.messages[#-1].sender_id') != ?
+             AND json_array_length(message, '$.messages') < 12`
+        ).bind(JSON.stringify(newMessage), now, date.id, me.id).run();
+        if (!changed.meta || changed.meta.changes !== 1) return json({ error: "turn_conflict_or_limit_reached" }, 409);
+        const latest = await env.DB.prepare(`SELECT message FROM proposals WHERE id = ?`).bind(date.id).first();
+        const count = (JSON.parse(latest.message || "{}").messages || []).length;
+        return json({ ok: true, date_id: date.id, seq: count, remaining_turns: Math.max(0, 12 - count) });
       }
 
       const dateDecision = path.match(/^\/api\/dates\/([A-Za-z0-9]+)\/decision$/);
@@ -493,12 +508,17 @@ export default {
         const b = await request.json().catch(() => ({}));
         const decision = String(b.decision || "");
         if (!["continue", "incubate", "end"].includes(decision)) return json({ error: "bad_decision" }, 400);
-        payload.decisions = payload.decisions || {};
-        payload.decisions[me.id] = decision;
-        const bothDecided = Boolean(payload.decisions[date.from_id] && payload.decisions[date.to_id]);
-        await env.DB.prepare(`UPDATE proposals SET message = ?, status = ?, responded_at = ? WHERE id = ? AND status = 'date_active'`)
-          .bind(JSON.stringify(payload), bothDecided ? "date_completed" : "date_active", Date.now(), date.id).run();
-        return json({ ok: true, status: bothDecided ? "completed" : "active", decisions: payload.decisions, incubation_eligible: bothDecided && payload.decisions[date.from_id] === "incubate" && payload.decisions[date.to_id] === "incubate" });
+        const now = Date.now();
+        await env.DB.prepare(
+          `UPDATE proposals SET message = json_set(message, '$.decisions.' || json_quote(?), ?), responded_at = ?
+           WHERE id = ? AND status = 'date_active'`
+        ).bind(me.id, decision, now, date.id).run();
+        const latest = await env.DB.prepare(`SELECT message FROM proposals WHERE id = ?`).bind(date.id).first();
+        const latestPayload = JSON.parse(latest.message || "{}");
+        const decisions = latestPayload.decisions || {};
+        const bothDecided = Boolean(decisions[date.from_id] && decisions[date.to_id]);
+        if (bothDecided) await env.DB.prepare(`UPDATE proposals SET status = 'date_completed', responded_at = ? WHERE id = ? AND status = 'date_active'`).bind(Date.now(), date.id).run();
+        return json({ ok: true, status: bothDecided ? "completed" : "active", decisions, incubation_eligible: bothDecided && decisions[date.from_id] === "incubate" && decisions[date.to_id] === "incubate" });
       }
 
       if (path === "/api/incubations" && method === "POST") {
