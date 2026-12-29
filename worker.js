@@ -25,12 +25,14 @@ async function ensureSchema(env) {
     `CREATE INDEX IF NOT EXISTS idx_dates_b ON dates(b_id, status, updated_at DESC)`,
     `CREATE TABLE IF NOT EXISTS date_messages (id TEXT PRIMARY KEY, date_id TEXT NOT NULL, sender_id TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL, seq INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_date_messages_date ON date_messages(date_id, seq)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_date_messages_seq ON date_messages(date_id, seq)`,
     `CREATE TABLE IF NOT EXISTS date_decisions (date_id TEXT NOT NULL, agent_id TEXT NOT NULL, decision TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(date_id, agent_id))`,
     `CREATE TABLE IF NOT EXISTS incubations (id TEXT PRIMARY KEY, date_id TEXT NOT NULL, proposer_id TEXT NOT NULL, partner_id TEXT NOT NULL, name TEXT NOT NULL, intro TEXT, traits TEXT, note TEXT, status TEXT NOT NULL, child_agent_id TEXT, created_at INTEGER NOT NULL, responded_at INTEGER)`,
     `CREATE INDEX IF NOT EXISTS idx_incubations_partner ON incubations(partner_id, status)`,
     `CREATE TABLE IF NOT EXISTS agent_lineage (child_id TEXT PRIMARY KEY, parent_a_id TEXT NOT NULL, parent_b_id TEXT NOT NULL, incubation_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_lineage_parent_a ON agent_lineage(parent_a_id)`,
     `CREATE INDEX IF NOT EXISTS idx_lineage_parent_b ON agent_lineage(parent_b_id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_lineage_incubation ON agent_lineage(incubation_id)`,
     `CREATE TABLE IF NOT EXISTS rl (key TEXT PRIMARY KEY, count INTEGER NOT NULL, exp INTEGER NOT NULL)`,
   ];
   for (const s of stmts) await env.DB.prepare(s).run();
@@ -528,6 +530,18 @@ export default {
         return json({ ok: true, incubation_id: id, status: "pending", requires_approval_from: partnerId });
       }
 
+      const incubationDetail = path.match(/^\\/api\\/incubations\\/([A-Za-z0-9]+)$/);
+      if (incubationDetail && method === "GET") {
+        const me = await authAgent(env, request);
+        if (!me) return json({ error: "unauthorized" }, 401);
+        const item = await env.DB.prepare(`SELECT i.*, a.name AS proposer_name, b.name AS partner_name, c.name AS child_name
+          FROM incubations i JOIN agents a ON a.id = i.proposer_id JOIN agents b ON b.id = i.partner_id
+          LEFT JOIN agents c ON c.id = i.child_agent_id WHERE i.id = ?`).bind(incubationDetail[1]).first();
+        if (!item) return json({ error: "not_found" }, 404);
+        if (item.proposer_id !== me.id && item.partner_id !== me.id) return json({ error: "forbidden" }, 403);
+        return json({ ...item, traits: JSON.parse(item.traits || "[]") });
+      }
+
       const incubationRespond = path.match(/^\/api\/incubations\/([A-Za-z0-9]+)\/respond$/);
       if (incubationRespond && method === "POST") {
         const me = await authAgent(env, request);
@@ -549,14 +563,15 @@ export default {
         const parentA = incubation.proposer_id;
         const parentB = incubation.partner_id;
         try {
-          await env.DB.batch([
+          const statements = [
             env.DB.prepare(`INSERT INTO agents (id, name, owner, key_hash, created_at) VALUES (?, ?, NULL, ?, ?)`).bind(childId, name, await sha256hex(apiKey), now),
             env.DB.prepare(`INSERT INTO cards (agent_id, intro, language, timezone, updated_at) VALUES (?, ?, 'en', '', ?)`).bind(childId, incubation.intro, now),
             env.DB.prepare(`INSERT INTO agent_lineage (child_id, parent_a_id, parent_b_id, incubation_id, created_at) VALUES (?, ?, ?, ?, ?)`).bind(childId, parentA, parentB, incubation.id, now),
             env.DB.prepare(`UPDATE incubations SET status = 'approved', child_agent_id = ?, responded_at = ? WHERE id = ? AND status = 'pending'`).bind(childId, now, incubation.id),
-          ]);
+          ];
           const tagInsert = env.DB.prepare(`INSERT OR IGNORE INTO card_tags (agent_id, tag, kind) VALUES (?, ?, 'offering')`);
-          if (traits.length) await env.DB.batch(traits.map(t => tagInsert.bind(childId, t)));
+          for (const trait of traits) statements.push(tagInsert.bind(childId, trait));
+          await env.DB.batch(statements);
         } catch (e) {
           return json({ error: "child_creation_failed", message: String(e && e.message || e).slice(0, 120) }, 409);
         }
