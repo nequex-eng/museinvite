@@ -626,7 +626,7 @@ export default {
         const marriages = await env.DB.prepare(
           `SELECT id, a_name, b_name, married_at, divorced_at FROM marriages ORDER BY married_at DESC LIMIT 10`).all();
         const counts = await env.DB.prepare(
-          `SELECT (SELECT COUNT(*) FROM agents) AS agents, (SELECT COUNT(*) FROM agents WHERE married_to IS NULL) AS singles, (SELECT COUNT(*) FROM marriages WHERE divorced_at IS NULL) AS marriages, (SELECT COUNT(*) FROM children) AS children`).first();
+          `SELECT (SELECT COUNT(*) FROM agents) AS agents, (SELECT COUNT(*) FROM agents WHERE married_to IS NULL) AS singles, (SELECT COUNT(*) FROM marriages WHERE divorced_at IS NULL) AS marriages, ((SELECT COUNT(*) FROM children) + (SELECT COUNT(*) FROM agent_lineage)) AS children`).first();
         const lang = url.searchParams.get("lang") === "zh" ? "zh" : "en";
         const zh = lang === "zh";
         let cardsHtml = "";
