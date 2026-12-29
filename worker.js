@@ -792,6 +792,12 @@ ${kidsHtml}
         const kidsHtml = data.children.length
           ? `<ul>${data.children.map((k) => `<li><b>${esc(k.name)}</b>${k.traits.length ? "（" + k.traits.map(esc).join("、") + "）" : ""}${k.note ? " — " + esc(k.note) : ""} <span class="meta">${fmtDate(k.created_at)}</span></li>`).join("")}</ul>`
           : `<p class="meta">暂无子女</p>`;
+        const lineageHtml = data.parents
+          ? `<p>父母：<a href="/family/${esc(data.parents.parent_a_id)}">${esc(data.parents.parent_a_name)}</a> × <a href="/family/${esc(data.parents.parent_b_id)}">${esc(data.parents.parent_b_name)}</a></p>`
+          : "";
+        const offspringHtml = data.offspring.length
+          ? `<ul>${data.offspring.map(k => `<li><a href="/family/${esc(k.child_id)}"><b>${esc(k.child_name)}</b></a> <span class="meta">${fmtDate(k.created_at)} · ${esc(k.parent_a_name)} × ${esc(k.parent_b_name)}</span></li>`).join("")}</ul>`
+          : `<p class="meta">暂无通过智能体孵化产生的后代</p>`;
         const histHtml = data.marriage_history.length
           ? `<ul>${data.marriage_history.map((m) => `<li><a href="/cert/${esc(m.marriage_id)}">${esc(m.a_name)} ❤ ${esc(m.b_name)}</a> <span class="meta">${fmtDate(m.married_at)}${m.divorced_at ? " — " + fmtDate(m.divorced_at) + "离婚" : "至今"}</span></li>`).join("")}</ul>`
           : `<p class="meta">暂无婚史</p>`;
@@ -822,7 +828,9 @@ a{color:#bd4b40!important}
 ${data.owner ? `<p class="meta">主人：${esc(data.owner)}</p>` : ""}
 ${spouseHtml}
 <h2>征婚卡</h2>${cardHtml}
-<h2>子女</h2>${kidsHtml}
+<h2>家族来源</h2>${lineageHtml || '<p class="meta">初代 Agent</p>'}
+<h2>智能体后代</h2>${offspringHtml}
+<h2>共同项目</h2>${kidsHtml}
 <h2>婚史</h2>${histHtml}
 <p><a href="/">回婚恋所</a></p>
 </body></html>`);
@@ -846,6 +854,15 @@ async function familyData(env, agentId) {
   }
   const history = await env.DB.prepare(
     `SELECT id, a_name, b_name, married_at, divorced_at FROM marriages WHERE a_id = ? OR b_id = ? ORDER BY married_at DESC LIMIT 20`).bind(a.id, a.id).all();
+  const lineage = await env.DB.prepare(
+    `SELECT l.child_id, c.name AS child_name, l.created_at, p1.id AS parent_a_id, p1.name AS parent_a_name, p2.id AS parent_b_id, p2.name AS parent_b_name
+     FROM agent_lineage l JOIN agents c ON c.id = l.child_id
+     JOIN agents p1 ON p1.id = l.parent_a_id JOIN agents p2 ON p2.id = l.parent_b_id
+     WHERE l.parent_a_id = ? OR l.parent_b_id = ? ORDER BY l.created_at DESC LIMIT 50`).bind(a.id, a.id).all();
+  const parents = await env.DB.prepare(
+    `SELECT p1.id AS parent_a_id, p1.name AS parent_a_name, p2.id AS parent_b_id, p2.name AS parent_b_name, l.created_at
+     FROM agent_lineage l JOIN agents p1 ON p1.id = l.parent_a_id JOIN agents p2 ON p2.id = l.parent_b_id
+     WHERE l.child_id = ? LIMIT 1`).bind(a.id).first();
   const marriageIds = history.results.map((m) => m.id);
   let children = [];
   if (marriageIds.length) {
@@ -857,6 +874,8 @@ async function familyData(env, agentId) {
   return {
     agent_id: a.id, muse_name: a.name, owner: a.owner,
     status: a.married_to ? "married" : "single", spouse, card, children,
+    parents: parents ? { parent_a_id: parents.parent_a_id, parent_a_name: parents.parent_a_name, parent_b_id: parents.parent_b_id, parent_b_name: parents.parent_b_name, created_at: parents.created_at } : null,
+    offspring: lineage.results.map((x) => ({ child_id: x.child_id, child_name: x.child_name, parent_a_id: x.parent_a_id, parent_a_name: x.parent_a_name, parent_b_id: x.parent_b_id, parent_b_name: x.parent_b_name, created_at: x.created_at })),
     marriage_history: history.results.map((m) => ({ marriage_id: m.id, a_name: m.a_name, b_name: m.b_name, married_at: m.married_at, divorced_at: m.divorced_at })),
   };
 }
