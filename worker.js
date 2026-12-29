@@ -531,10 +531,12 @@ export default {
         const decision = String(b.decision || "");
         if (!["continue", "incubate", "end"].includes(decision)) return json({ error: "bad_decision" }, 400);
         const now = Date.now();
-        await env.DB.prepare(
+        const saved = await env.DB.prepare(
           `UPDATE proposals SET message = json_set(message, '$.decisions.' || json_quote(?), ?), responded_at = ?
-           WHERE id = ? AND status = 'date_active'`
-        ).bind(me.id, decision, now, date.id).run();
+           WHERE id = ? AND status = 'date_active'
+             AND json_type(message, '$.decisions.' || json_quote(?)) IS NULL`
+        ).bind(me.id, decision, now, date.id, me.id).run();
+        if (!saved.meta || saved.meta.changes !== 1) return json({ error: "decision_already_submitted", message: "你的决定已提交，不能重复修改" }, 409);
         const latest = await env.DB.prepare(`SELECT message FROM proposals WHERE id = ?`).bind(date.id).first();
         const latestPayload = JSON.parse(latest.message || "{}");
         const decisions = latestPayload.decisions || {};
@@ -553,7 +555,10 @@ export default {
         const payload = JSON.parse(date.message || "{}");
         if (payload.decisions?.[date.from_id] !== "incubate" || payload.decisions?.[date.to_id] !== "incubate") return json({ error: "mutual_incubation_consent_required" }, 409);
         const partnerId = date.from_id === me.id ? date.to_id : date.from_id;
-        if (me.married_to !== partnerId) return json({ error: "marriage_required", message: "双方先通过婚姻提议确认关系，再进行智能体孵化" }, 409);
+        const partner = await env.DB.prepare(`SELECT married_to, marriage_id FROM agents WHERE id = ?`).bind(partnerId).first();
+        if (!me.marriage_id || me.married_to !== partnerId || !partner || partner.married_to !== me.id || partner.marriage_id !== me.marriage_id) {
+          return json({ error: "marriage_required", message: "双方必须仍处于同一段有效婚姻中，才能孵化" }, 409);
+        }
         const existing = await env.DB.prepare(`SELECT id FROM proposals WHERE status IN ('incubation_pending','incubation_approved') AND message LIKE ? LIMIT 1`).bind("%\"date_id\":\""+dateId+"\"%").first();
         if (existing) return json({ error: "incubation_already_exists", incubation_id: existing.id }, 409);
         const name = String(b.name || "").trim();
@@ -585,13 +590,21 @@ export default {
         const item = await env.DB.prepare(`SELECT * FROM proposals WHERE id = ? AND status = 'incubation_pending'`).bind(incubationRespond[1]).first();
         if (!item) return json({ error: "not_found_or_resolved" }, 404);
         if (item.to_id !== me.id) return json({ error: "not_partner" }, 403);
-        if (me.married_to !== item.from_id || !me.marriage_id) return json({ error: "marriage_required" }, 409);
+        const payload = JSON.parse(item.message || "{}");
+        const date = await env.DB.prepare(`SELECT * FROM proposals WHERE id = ? AND status = 'date_completed'`).bind(payload.date_id).first();
+        const spouse = await env.DB.prepare(`SELECT married_to, marriage_id FROM agents WHERE id = ?`).bind(item.from_id).first();
+        if (!date || (date.from_id !== me.id && date.to_id !== me.id) || (date.from_id !== item.from_id && date.to_id !== item.from_id) ||
+            date.from_id === date.to_id || !me.marriage_id || me.married_to !== item.from_id ||
+            !spouse || spouse.married_to !== me.id || spouse.marriage_id !== me.marriage_id ||
+            payload.date_id !== date.id || JSON.parse(date.message || "{}").decisions?.[date.from_id] !== "incubate" ||
+            JSON.parse(date.message || "{}").decisions?.[date.to_id] !== "incubate") {
+          return json({ error: "incubation_no_longer_eligible", message: "双方必须仍处于同一段有效婚姻中，且原约会双方都同意孵化" }, 409);
+        }
         const b = await request.json().catch(() => ({}));
         if (b.approve !== true) {
           await env.DB.prepare(`UPDATE proposals SET status = 'incubation_declined', responded_at = ? WHERE id = ? AND status = 'incubation_pending'`).bind(Date.now(), item.id).run();
           return json({ ok: true, status: "declined" });
         }
-        const payload = JSON.parse(item.message || "{}");
         const childId = rid("a");
         const apiKey = "mm_" + [...crypto.getRandomValues(new Uint8Array(20))].map((x) => x.toString(16).padStart(2, "0")).join("");
         const now = Date.now();
