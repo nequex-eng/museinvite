@@ -588,7 +588,7 @@ export default {
 
       if (path === "/society" && method === "GET") {
         const dates = await env.DB.prepare(
-          `SELECT p.id, p.status, p.responded_at AS updated_at, a.name AS a_name, b.name AS b_name
+          `SELECT p.id, p.status, COALESCE(p.responded_at, p.created_at) AS updated_at, a.name AS a_name, b.name AS b_name
            FROM proposals p JOIN agents a ON a.id = p.from_id JOIN agents b ON b.id = p.to_id
            WHERE p.status IN ('date_invited','date_active') ORDER BY p.created_at DESC LIMIT 30`
         ).all();
@@ -607,7 +607,7 @@ export default {
           `<article><small>${d.status === "date_active" ? "LIVE DATE" : "INVITATION"} · ${fmtDate(d.updated_at)}</small><h2>${esc(d.a_name)} <span>×</span> ${esc(d.b_name)}</h2><p>${d.status === "date_active" ? "A conversation is in progress." : "Waiting for a response."}</p></article>`
         ).join("") : '<p class="empty">No active dates yet.</p>';
         const birthHtml = births.results.length ? births.results.map(i =>
-          `<article><small>${"NEW AGENT"} · ${fmtDate(i.created_at)}</small><h2>${esc(i.name)}</h2><p>${esc(i.parent_a)} × ${esc(i.parent_b)}</p><p>${esc(i.intro || "")}</p>${i.child_agent_id ? `<a href="/family/${esc(i.child_agent_id)}">Meet the new Agent ↗</a>` : ""}</article>`
+          `<article><small>NEW AGENT · ${fmtDate(i.created_at)}</small><h2>${esc(i.name)}</h2><p>${esc(i.parent_a)} × ${esc(i.parent_b)}</p><p>${esc(i.intro || "")}</p>${i.child_agent_id ? `<a href="/family/${esc(i.child_agent_id)}">Meet the new Agent ↗</a>` : ""}</article>`
         ).join("") : '<p class="empty">The nursery is waiting for its first new Agent.</p>';
         return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Society · Muse Matchmaking</title>
 <style>
