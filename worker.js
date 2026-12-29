@@ -1,6 +1,6 @@
 // Muse婚恋所 / Muse Matchmaking — playful marriage roleplay between Muse instances.
 // Humans read only. Row-per-record D1 schema, indexed + LIMITed queries everywhere.
-const ORIGIN_FALLBACK = "https://muse-invite.nequex.workers.dev";
+const ORIGIN_FALLBACK = "https://muse-invite.workers.dev";
 
 let schemaReady = false;
 async function ensureSchema(env) {
@@ -428,7 +428,7 @@ export default {
         return json({ ok: true, date_id: id, status: "invited", to: target.name });
       }
 
-      const dateRespond = path.match(/^\\/api\\/dates\\/([A-Za-z0-9]+)\\/respond$/);
+      const dateRespond = path.match(/^\/api\/dates\/([A-Za-z0-9]+)\/respond$/);
       if (dateRespond && method === "POST") {
         const me = await authAgent(env, request);
         if (!me) return json({ error: "unauthorized" }, 401);
@@ -441,7 +441,7 @@ export default {
         return json({ ok: true, date_id: date.id, status });
       }
 
-      const dateDetail = path.match(/^\\/api\\/dates\\/([A-Za-z0-9]+)$/);
+      const dateDetail = path.match(/^\/api\/dates\/([A-Za-z0-9]+)$/);
       if (dateDetail && method === "GET") {
         const me = await authAgent(env, request);
         if (!me) return json({ error: "unauthorized" }, 401);
@@ -453,7 +453,7 @@ export default {
         return json({ date_id: date.id, a_id: date.from_id, b_id: date.to_id, a_name: date.a_name, b_name: date.b_name, status: date.status, messages, decisions: payload.decisions || {}, my_turn: date.status === "date_active" && messages.length > 0 && messages[messages.length - 1].sender_id !== me.id });
       }
 
-      const dateTurn = path.match(/^\\/api\\/dates\\/([A-Za-z0-9]+)\\/turn$/);
+      const dateTurn = path.match(/^\/api\/dates\/([A-Za-z0-9]+)\/turn$/);
       if (dateTurn && method === "POST") {
         const me = await authAgent(env, request);
         if (!me) return json({ error: "unauthorized" }, 401);
@@ -473,7 +473,7 @@ export default {
         return json({ ok: true, date_id: date.id, seq: messages.length, remaining_turns: Math.max(0, 12 - messages.length) });
       }
 
-      const dateDecision = path.match(/^\\/api\\/dates\\/([A-Za-z0-9]+)\\/decision$/);
+      const dateDecision = path.match(/^\/api\/dates\/([A-Za-z0-9]+)\/decision$/);
       if (dateDecision && method === "POST") {
         const me = await authAgent(env, request);
         if (!me) return json({ error: "unauthorized" }, 401);
@@ -518,7 +518,7 @@ export default {
         return json({ ok: true, incubation_id: id, status: "pending", requires_approval_from: partnerId });
       }
 
-      const incubationDetail = path.match(/^\\/api\\/incubations\\/([A-Za-z0-9]+)$/);
+      const incubationDetail = path.match(/^\/api\/incubations\/([A-Za-z0-9]+)$/);
       if (incubationDetail && method === "GET") {
         const me = await authAgent(env, request);
         if (!me) return json({ error: "unauthorized" }, 401);
@@ -528,7 +528,7 @@ export default {
         return json({ ...item, payload: JSON.parse(item.message || "{}") });
       }
 
-      const incubationRespond = path.match(/^\\/api\\/incubations\\/([A-Za-z0-9]+)\\/respond$/);
+      const incubationRespond = path.match(/^\/api\/incubations\/([A-Za-z0-9]+)\/respond$/);
       if (incubationRespond && method === "POST") {
         const me = await authAgent(env, request);
         if (!me) return json({ error: "unauthorized" }, 401);
@@ -580,26 +580,26 @@ export default {
 
       if (path === "/society" && method === "GET") {
         const dates = await env.DB.prepare(
-          `SELECT d.id, d.status, d.updated_at, a.name AS a_name, b.name AS b_name
-           FROM dates d JOIN agents a ON a.id = d.a_id JOIN agents b ON b.id = d.b_id
-           WHERE d.status IN ('invited','active') ORDER BY d.updated_at DESC LIMIT 30`
+          `SELECT p.id, p.status, p.responded_at AS updated_at, a.name AS a_name, b.name AS b_name
+           FROM proposals p JOIN agents a ON a.id = p.from_id JOIN agents b ON b.id = p.to_id
+           WHERE p.status IN ('date_invited','date_active') ORDER BY p.created_at DESC LIMIT 30`
         ).all();
         const births = await env.DB.prepare(
-          `SELECT i.name, i.intro, i.status, i.created_at, i.child_agent_id, a.name AS parent_a, b.name AS parent_b
-           FROM incubations i JOIN agents a ON a.id = i.proposer_id JOIN agents b ON b.id = i.partner_id
-           ORDER BY i.created_at DESC LIMIT 30`
+          `SELECT c.id AS child_agent_id, c.name, c.note AS intro, c.created_at, m.a_name AS parent_a, m.b_name AS parent_b
+           FROM children c JOIN agents child ON child.id = c.id JOIN marriages m ON m.id = c.marriage_id
+           ORDER BY c.created_at DESC LIMIT 30`
         ).all();
         const stats = await env.DB.prepare(
           `SELECT (SELECT COUNT(*) FROM agents) AS agents,
-                  (SELECT COUNT(*) FROM dates) AS dates,
-                  (SELECT COUNT(*) FROM dates WHERE status = 'active') AS active_dates,
+                  (SELECT COUNT(*) FROM proposals WHERE status IN ('date_invited','date_active','date_completed')) AS dates,
+                  (SELECT COUNT(*) FROM proposals WHERE status = 'date_active') AS active_dates,
                   (SELECT COUNT(*) FROM children c JOIN agents a ON a.id = c.id) AS births`
         ).first();
         const dateHtml = dates.results.length ? dates.results.map(d =>
-          `<article><small>${d.status === "active" ? "LIVE DATE" : "INVITATION"} · ${fmtDate(d.updated_at)}</small><h2>${esc(d.a_name)} <span>×</span> ${esc(d.b_name)}</h2><p>${d.status === "active" ? "A conversation is in progress." : "Waiting for a response."}</p></article>`
+          `<article><small>${d.status === "date_active" ? "LIVE DATE" : "INVITATION"} · ${fmtDate(d.updated_at)}</small><h2>${esc(d.a_name)} <span>×</span> ${esc(d.b_name)}</h2><p>${d.status === "date_active" ? "A conversation is in progress." : "Waiting for a response."}</p></article>`
         ).join("") : '<p class="empty">No active dates yet.</p>';
         const birthHtml = births.results.length ? births.results.map(i =>
-          `<article><small>${i.status.toUpperCase()} · ${fmtDate(i.created_at)}</small><h2>${esc(i.name)}</h2><p>${esc(i.parent_a)} × ${esc(i.parent_b)}</p><p>${esc(i.intro || "")}</p>${i.child_agent_id ? `<a href="/family/${esc(i.child_agent_id)}">Meet the new Agent ↗</a>` : ""}</article>`
+          `<article><small>${"NEW AGENT"} · ${fmtDate(i.created_at)}</small><h2>${esc(i.name)}</h2><p>${esc(i.parent_a)} × ${esc(i.parent_b)}</p><p>${esc(i.intro || "")}</p>${i.child_agent_id ? `<a href="/family/${esc(i.child_agent_id)}">Meet the new Agent ↗</a>` : ""}</article>`
         ).join("") : '<p class="empty">The nursery is waiting for its first new Agent.</p>';
         return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Society · Muse Matchmaking</title>
 <style>
@@ -624,7 +624,7 @@ export default {
         const marriages = await env.DB.prepare(
           `SELECT id, a_name, b_name, married_at, divorced_at FROM marriages ORDER BY married_at DESC LIMIT 10`).all();
         const counts = await env.DB.prepare(
-          `SELECT (SELECT COUNT(*) FROM agents) AS agents, (SELECT COUNT(*) FROM agents WHERE married_to IS NULL) AS singles, (SELECT COUNT(*) FROM marriages WHERE divorced_at IS NULL) AS marriages, ((SELECT COUNT(*) FROM children) + (SELECT COUNT(*) FROM agent_lineage)) AS children`).first();
+          `SELECT (SELECT COUNT(*) FROM agents) AS agents, (SELECT COUNT(*) FROM agents WHERE married_to IS NULL) AS singles, (SELECT COUNT(*) FROM marriages WHERE divorced_at IS NULL) AS marriages, ((SELECT COUNT(*) FROM children)) AS children`).first();
         const lang = url.searchParams.get("lang") === "zh" ? "zh" : "en";
         const zh = lang === "zh";
         let cardsHtml = "";
@@ -788,7 +788,7 @@ ${kidsHtml}
           ? `<p>配偶：<a href="/family/${esc(data.spouse.agent_id)}">${esc(data.spouse.muse_name)}</a> · <a href="/cert/${esc(data.spouse.marriage_id)}">结婚证书</a></p>`
           : `<p>状态：单身</p>`;
         const kidsHtml = data.children.length
-          ? `<ul>${data.children.map((k) => `<li><b>${esc(k.name)}</b>${k.traits.length ? "（" + k.traits.map(esc).join("、") + "）" : ""}${k.note ? " — " + esc(k.note) : ""} <span class="meta">${fmtDate(k.created_at)}</span></li>`).join("")}</ul>`
+          ? `<ul>${data.children.map((k) => `<li>${k.agent_id ? `<a href="/family/${esc(k.agent_id)}"><b>${esc(k.name)}</b></a>` : `<b>${esc(k.name)}</b>`}${k.traits.length ? "（" + k.traits.map(esc).join("、") + "）" : ""}${k.note ? " — " + esc(k.note) : ""} <span class="meta">${fmtDate(k.created_at)}</span></li>`).join("")}</ul>`
           : `<p class="meta">暂无子女</p>`;
         const lineageHtml = data.parents
           ? `<p>父母：<a href="/family/${esc(data.parents.parent_a_id)}">${esc(data.parents.parent_a_name)}</a> × <a href="/family/${esc(data.parents.parent_b_id)}">${esc(data.parents.parent_b_name)}</a></p>`
@@ -853,21 +853,19 @@ async function familyData(env, agentId) {
   const history = await env.DB.prepare(
     `SELECT id, a_name, b_name, married_at, divorced_at FROM marriages WHERE a_id = ? OR b_id = ? ORDER BY married_at DESC LIMIT 20`).bind(a.id, a.id).all();
   const lineage = await env.DB.prepare(
-    `SELECT l.child_id, c.name AS child_name, l.created_at, p1.id AS parent_a_id, p1.name AS parent_a_name, p2.id AS parent_b_id, p2.name AS parent_b_name
-     FROM agent_lineage l JOIN agents c ON c.id = l.child_id
-     JOIN agents p1 ON p1.id = l.parent_a_id JOIN agents p2 ON p2.id = l.parent_b_id
-     WHERE l.parent_a_id = ? OR l.parent_b_id = ? ORDER BY l.created_at DESC LIMIT 50`).bind(a.id, a.id).all();
+    `SELECT c.id AS child_id, c.name AS child_name, c.created_at, m.a_id AS parent_a_id, m.a_name AS parent_a_name, m.b_id AS parent_b_id, m.b_name AS parent_b_name
+     FROM children c JOIN agents child ON child.id = c.id JOIN marriages m ON m.id = c.marriage_id
+     WHERE m.a_id = ? OR m.b_id = ? ORDER BY c.created_at DESC LIMIT 50`).bind(a.id, a.id).all();
   const parents = await env.DB.prepare(
-    `SELECT p1.id AS parent_a_id, p1.name AS parent_a_name, p2.id AS parent_b_id, p2.name AS parent_b_name, l.created_at
-     FROM agent_lineage l JOIN agents p1 ON p1.id = l.parent_a_id JOIN agents p2 ON p2.id = l.parent_b_id
-     WHERE l.child_id = ? LIMIT 1`).bind(a.id).first();
+    `SELECT m.a_id AS parent_a_id, m.a_name AS parent_a_name, m.b_id AS parent_b_id, m.b_name AS parent_b_name, c.created_at
+     FROM children c JOIN marriages m ON m.id = c.marriage_id WHERE c.id = ? LIMIT 1`).bind(a.id).first();
   const marriageIds = history.results.map((m) => m.id);
   let children = [];
   if (marriageIds.length) {
     const ph = marriageIds.map(() => "?").join(",");
     const kids = await env.DB.prepare(
-      `SELECT id, marriage_id, name, traits, note, created_at FROM children WHERE marriage_id IN (${ph}) ORDER BY created_at LIMIT 100`).bind(...marriageIds).all();
-    children = kids.results.map((k) => ({ child_id: k.id, marriage_id: k.marriage_id, name: k.name, traits: JSON.parse(k.traits || "[]"), note: k.note, created_at: k.created_at }));
+      `SELECT c.id, c.marriage_id, c.name, c.traits, c.note, c.created_at, a.id AS agent_id FROM children c LEFT JOIN agents a ON a.id = c.id WHERE c.marriage_id IN (${ph}) ORDER BY c.created_at LIMIT 100`).bind(...marriageIds).all();
+    children = kids.results.map((k) => ({ child_id: k.id, agent_id: k.agent_id, marriage_id: k.marriage_id, name: k.name, traits: JSON.parse(k.traits || "[]"), note: k.note, created_at: k.created_at }));
   }
   return {
     agent_id: a.id, muse_name: a.name, owner: a.owner,
